@@ -2,18 +2,18 @@ namespace LivePreview;
 
 internal enum HoverAction { None, Prepare, Load, Hide }
 
-/// <summary>Boşta → Bekliyor → Açık geçişleri. Saat dışarıdan verilir, bu yüzden test edilebilir.</summary>
+/// <summary>Idle → Waiting → Open transitions. Time is passed in, which keeps this testable.</summary>
 internal sealed class HoverState(int openDelayMs, int switchDelayMs)
 {
     private string? _candidate;
     private long _since;
 
-    /// <summary>Yüklenen veya oynayan video.</summary>
+    /// <summary>The video that is loading or playing.</summary>
     public string? Active { get; private set; }
 
     public bool IsIdle => _candidate is null && Active is null;
 
-    /// <summary>İmlecin altındaki videoyu bildirir; video yoksa null.</summary>
+    /// <summary>Reports the video under the cursor, or null if there is none.</summary>
     public HoverAction Update(string? path, long now)
     {
         if (path is null) return Reset();
@@ -27,7 +27,7 @@ internal sealed class HoverState(int openDelayMs, int switchDelayMs)
         return HoverAction.None;
     }
 
-    /// <summary>Bekleme dolduysa Load döner; yüklenecek dosya Active olur.</summary>
+    /// <summary>Returns Load once the delay has passed; the file to load becomes Active.</summary>
     public HoverAction Tick(long now)
     {
         if (_candidate is null || now - _since < (Active is null ? openDelayMs : switchDelayMs)) return HoverAction.None;

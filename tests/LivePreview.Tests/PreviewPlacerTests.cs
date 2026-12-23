@@ -10,7 +10,7 @@ public class PreviewPlacerTests
     [Theory]
     [InlineData(1920, 1080, 400, 225)]
     [InlineData(1080, 1920, 225, 400)]
-    [InlineData(200, 100, 200, 100)] // küçük video büyütülmez
+    [InlineData(200, 100, 200, 100)] // small videos are not enlarged
     public void Fit_keeps_aspect_ratio(int w, int h, int expectedW, int expectedH) =>
         Assert.Equal(new Size(expectedW, expectedH), PreviewPlacer.Fit(w, h, 400));
 
@@ -25,7 +25,7 @@ public class PreviewPlacerTests
     [Fact]
     public void Never_covers_cursor_and_stays_on_screen()
     {
-        // İkinci satır solda duran ekran, üçüncüsü ne üstte ne altta yer bırakan alçak ekran.
+        // The second area is a monitor to the left; the third is too short to fit the preview above or below.
         foreach (Rectangle area in new[] { Screen, new Rectangle(-1280, 100, 1280, 1024), new Rectangle(0, 0, 1366, 500) })
         foreach (Size size in new[] { Wide, new Size(225, 400) })
         for (int x = area.Left; x < area.Right; x += 7)

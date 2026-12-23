@@ -6,7 +6,7 @@ namespace LivePreview;
 
 internal static class Program
 {
-    [STAThread] // IShellBrowser::GetWindow MTA'dan çağrılınca 8001010D verir
+    [STAThread] // IShellBrowser::GetWindow fails with 8001010D when called from an MTA thread
     private static void Main(string[] args)
     {
         if (args.Contains("--probe")) { Probe(args); return; }
@@ -24,21 +24,21 @@ internal static class Program
         Application.Run(new TrayIcon(Settings.Load()));
     }
 
-    /// <summary>Faz 0: imlecin altındaki dosyayı, değiştikçe konsola yazar. Ctrl+C ile kapanır.</summary>
+    /// <summary>Diagnostics: prints the file under the cursor whenever it changes. Stop with Ctrl+C.</summary>
     private static void Probe(string[] args)
     {
         PInvoke.AttachConsole(unchecked((uint)-1));
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var resolver = new ExplorerItemResolver();
 
-        // "--probe hwnd:123": penceredeki tüm öğeleri dener.
+        // "--probe hwnd:123": resolves every item in a window.
         foreach (string arg in args.Where(a => a.StartsWith("hwnd:")))
         {
             foreach (string line in resolver.ProbeWindow(nint.Parse(arg[5..]))) Console.WriteLine(line);
             return;
         }
 
-        // "--probe 100,200 300,400": fareyi oynatmadan verilen noktaları dener.
+        // "--probe 100,200 300,400": resolves the given points without moving the mouse.
         string[] points = args.Where(a => a.Contains(',')).ToArray();
         foreach (string text in points)
         {
@@ -60,7 +60,7 @@ internal static class Program
             {
                 Console.WriteLine(item is null
                     ? "-"
-                    : $"{item.Path}  [ad={item.Name} id={item.AutomationId} eşleme={item.Match} {ms:F1} ms]");
+                    : $"{item.Path}  [name={item.Name} id={item.AutomationId} match={item.Match} {ms:F1} ms]");
                 last = item;
             }
             Thread.Sleep(50);

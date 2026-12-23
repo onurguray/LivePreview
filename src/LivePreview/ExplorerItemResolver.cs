@@ -9,12 +9,12 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace LivePreview;
 
-/// <summary>İmlecin altındaki dosya. Match, öğenin nasıl eşlendiğini gösterir (yalnızca tanılama için).</summary>
+/// <summary>The file under the cursor. Match tells how the item was matched (diagnostics only).</summary>
 internal sealed record HoveredItem(string Path, string Name, string AutomationId, string Match);
 
 /// <summary>
-/// İmlecin altındaki Gezgin veya masaüstü öğesinin tam yolunu bulur.
-/// Gezgin meşgulken çağrılar bloklanabilir; arayüz iş parçacığında kullanılmamalıdır.
+/// Finds the full path of the File Explorer or desktop item under the cursor.
+/// Calls can block while Explorer is busy, so never use this on the UI thread.
 /// </summary>
 internal sealed class ExplorerItemResolver
 {
@@ -24,7 +24,7 @@ internal sealed class ExplorerItemResolver
     private readonly IUIAutomationTreeWalker _walker;
     private readonly IShellWindows _shellWindows = (IShellWindows)new ShellWindows();
 
-    /// <summary>Son sorgunun durduğu adım; yalnızca --probe çıktısında kullanılır.</summary>
+    /// <summary>The step the last query stopped at; only used in --probe output.</summary>
     public string Trace { get; private set; } = "";
 
     public ExplorerItemResolver() => _walker = _automation.ControlViewWalker;
@@ -34,21 +34,21 @@ internal sealed class ExplorerItemResolver
         HWND under = PInvoke.WindowFromPoint(cursor);
         HWND root = PInvoke.GetAncestor(under, GET_ANCESTOR_FLAGS.GA_ROOT);
         string rootClass = ClassNameOf(root);
-        Trace = $"kök={rootClass} alt={ClassNameOf(under)}";
+        Trace = $"root={rootClass} under={ClassNameOf(under)}";
         bool desktop = rootClass is "Progman" or "WorkerW";
         if (!desktop && rootClass != "CabinetWClass") return null;
 
         try
         {
             IUIAutomationElement? element = FindListItem(cursor);
-            if (element is null) { Trace += " | ListItem yok"; return null; }
+            if (element is null) { Trace += " | no ListItem"; return null; }
 
             return ResolveElement(element, under, desktop);
         }
         catch (COMException e)
         {
             Trace += $" | {e.HResult:X8} {e.TargetSite?.Name}";
-            // Pencere veya öğe sorgu sırasında kapanmış olabilir.
+            // The window or item may have closed during the query.
             return null;
         }
     }
@@ -56,12 +56,12 @@ internal sealed class ExplorerItemResolver
     private HoveredItem? ResolveElement(IUIAutomationElement element, HWND under, bool desktop)
     {
         string name = element.CurrentName.ToString();
-        // Gezgin'de AutomationId öğenin sırasıdır; masaüstünde boştur, orada kardeşler sayılır.
+        // In Explorer, AutomationId is the item index. On the desktop it is empty, so count siblings instead.
         string id = element.CurrentAutomationId.ToString();
         if (desktop && id.Length == 0) id = SiblingIndex(element).ToString();
 
         IFolderView2? view = desktop ? DesktopView() : ExplorerView(under);
-        if (view is null) { Trace += " | görünüm yok"; return null; }
+        if (view is null) { Trace += " | no view"; return null; }
         return Match(view, name, id);
     }
 
@@ -73,7 +73,7 @@ internal sealed class ExplorerItemResolver
         return index;
     }
 
-    /// <summary>Tanılama: verilen pencerenin tüm öğelerini, pencere arkada kalsa bile çözer.</summary>
+    /// <summary>Diagnostics: resolves every item in a window, even if the window is covered.</summary>
     public IEnumerable<string> ProbeWindow(nint handle)
     {
         var window = (HWND)handle;
@@ -95,7 +95,7 @@ internal sealed class ExplorerItemResolver
         }
     }
 
-    /// <summary>Ucuz ön kontrol: imleç Gezgin veya masaüstü üzerinde mi?</summary>
+    /// <summary>Cheap pre-check: is the cursor over File Explorer or the desktop?</summary>
     public static bool IsShellWindowAt(Point cursor) =>
         ClassNameOf(PInvoke.GetAncestor(PInvoke.WindowFromPoint(cursor), GET_ANCESTOR_FLAGS.GA_ROOT))
             is "CabinetWClass" or "Progman" or "WorkerW";
@@ -111,7 +111,7 @@ internal sealed class ExplorerItemResolver
         return null;
     }
 
-    /// <summary>Etkin sekme, imlecin altındaki pencereyi içeren sekmedir; z-sırasına bakmaya gerek kalmaz.</summary>
+    /// <summary>The active tab is the one containing the window under the cursor, so z-order does not matter.</summary>
     private IFolderView2? ExplorerView(HWND under)
     {
         int count = _shellWindows.Count;
@@ -156,10 +156,10 @@ internal sealed class ExplorerItemResolver
         if (int.TryParse(id, out int index) && index >= 0 && index < count
             && ItemAt(view, index) is { } direct && DisplayName(direct) == name)
         {
-            return PathOf(direct) is { } path ? new HoveredItem(path, name, id, "sıra") : null;
+            return PathOf(direct) is { } path ? new HoveredItem(path, name, id, "index") : null;
         }
 
-        // Ada göre arama: aynı ad iki kez geçiyorsa yanlış video açmaktansa hiç açma.
+        // Match by name. If a name appears twice, open nothing rather than the wrong video.
         IShellItem? found = null;
         for (int i = 0; i < count; i++)
         {
@@ -167,7 +167,7 @@ internal sealed class ExplorerItemResolver
             if (found is not null) return null;
             found = item;
         }
-        return found is not null && PathOf(found) is { } p ? new HoveredItem(p, name, id, "ad") : null;
+        return found is not null && PathOf(found) is { } p ? new HoveredItem(p, name, id, "name") : null;
     }
 
     private static unsafe IShellItem? ItemAt(IFolderView2 view, int index)
@@ -177,7 +177,7 @@ internal sealed class ExplorerItemResolver
         return Take<IShellItem>(item);
     }
 
-    /// <summary>Ham COM işaretçisini sarmalar ve çağırana ait referansı bırakır.</summary>
+    /// <summary>Wraps a raw COM pointer and releases the reference owned by the caller.</summary>
     private static unsafe T? Take<T>(void* pointer) where T : class
     {
         if (pointer is null) return null;
@@ -201,7 +201,7 @@ internal sealed class ExplorerItemResolver
         }
         catch (Exception e) when (e is COMException or ArgumentException)
         {
-            return null; // Dosya sisteminde karşılığı olmayan öğe (ör. Bu Bilgisayar)
+            return null; // Item with no file system path (e.g. This PC)
         }
     }
 

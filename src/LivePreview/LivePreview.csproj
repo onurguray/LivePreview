@@ -13,7 +13,7 @@
     <Version>1.0.0</Version>
     <DebugType>embedded</DebugType>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <!-- Boşta RAM'i düşük tutar -->
+    <!-- Keeps idle memory low -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
 

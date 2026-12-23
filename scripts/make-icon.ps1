@@ -1,4 +1,4 @@
-﻿# Uygulama simgesini üretir: src/LivePreview/app.ico
+# Generates the app icon: src/LivePreview/app.ico
 Add-Type -AssemblyName System.Drawing
 $images = foreach ($size in 16, 24, 32, 48, 256) {
     $bmp = New-Object Drawing.Bitmap $size, $size

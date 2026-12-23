@@ -1,76 +1,82 @@
 # LivePreview
 
-Windows 11'de fareyi bir video dosyasının üstünde beklet, imlecin hemen üstünde sessiz bir önizlemesi oynasın. Masaüstünde ve Dosya Gezgini'nde çalışır.
+Rest the cursor on a video file in Windows 11 and a muted preview plays right above it. Works on the desktop and in File Explorer, with nothing to click or open.
 
-*[English below](#english)*
+![A preview of a beach clip playing above IMG_2154 in a folder of holiday videos](docs/images/camera-roll.png)
 
-## Özellikler
+## What it is good for
 
-- mp4, mkv, mov, avi, webm, wmv, m4v ve ts dosyaları
-- Gezgin sekmeleri, arama sonuçları ve gizli dosya uzantılarıyla uyumlu
-- Önizleme imleci takip eder, odağı çalmaz; tıklayınca veya tuşa basınca kapanır
-- Yalnızca bulutta duran OneDrive dosyalarını atlar, yani onları indirmez
-- Boştayken yaklaşık 48 MB RAM. Oynatıcı ayrı bir süreçte çalışır (oynarken yaklaşık 250 MB) ve 30 saniye kullanılmayınca kapanır
+### Finding the right clip in a camera roll
 
-## Kurulum
+Names like `IMG_2154` say nothing, and a thumbnail shows only one frame. Hover to see what actually happens in the clip. Vertical phone videos keep their shape.
 
-Hazır paket henüz yok, kaynaktan derlenir. Windows 11 (x64) ve [.NET SDK 10](https://dotnet.microsoft.com/download) veya üstü gerekir.
+![A vertical fireworks video previewed in a folder of phone videos](docs/images/vertical-video.png)
+
+### Sorting game clips
+
+Every replay from the same game has nearly the same thumbnail. Move across the files to find the moment you want to keep.
+
+![Gameplay previewed above one of forty similar-looking clips](docs/images/game-clips.png)
+
+### Browsing screen recordings in list view
+
+List view fits many files on screen but has no useful thumbnails. The preview shows which recording is which.
+
+![A coding tutorial previewed above a file in a long list of screen recordings](docs/images/screen-recordings.png)
+
+*The screenshots show the real app in File Explorer. The sample videos were generated for the demo.*
+
+## Features
+
+- Plays mp4, mkv, mov, avi, webm, wmv, m4v and ts files
+- Works with Explorer tabs, search results and hidden file extensions
+- Follows the cursor and never takes focus; closes when you click or press a key
+- Always muted
+- Skips cloud-only OneDrive files, so hovering never downloads them
+- Uses about 48 MB of RAM when idle. The player runs in a separate process (about 250 MB while playing) that exits after 30 seconds without use
+
+## Install
+
+There is no prebuilt package yet, so you build it from source. You need Windows 11 (x64) and the [.NET SDK 10](https://dotnet.microsoft.com/download) or later.
 
 ```powershell
+git clone https://github.com/onurguray/LivePreview.git
+cd LivePreview
 powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
 ```
 
-Betik, videoları oynatan libmpv'yi (yaklaşık 30 MB) indirir, SHA-256 özetini doğrular ve uygulamayı `dist\LivePreview` klasörüne derler. Klasörü kalıcı bir yere taşıyıp `LivePreview.exe` dosyasını çalıştır.
+The script downloads libmpv, which plays the videos (about 30 MB), verifies its SHA-256 hash and builds the app into `dist\LivePreview`. Move that folder somewhere permanent and run `LivePreview.exe`.
 
-Uygulama pencere açmaz, saatin yanındaki tepside durur. Önizlemeyi kapatmak, Windows ile başlatmak ve çıkmak için simgeye sağ tıkla.
+The app has no window. It sits in the system tray; right-click its icon to turn previews on or off, start it with Windows, or exit.
 
-## Ayarlar
+## Settings
 
-`%APPDATA%\LivePreview\settings.json` dosyası, tepsi menüsünden önizlemeyi ilk kez açıp kapattığında oluşur. Değişiklikler uygulama yeniden başlayınca geçerli olur.
+Settings are stored in `%APPDATA%\LivePreview\settings.json`. The file is created the first time you turn previews on or off from the tray menu. Restart the app after editing it.
 
-| Ayar | Varsayılan | Anlamı |
+| Setting | Default | Meaning |
 |---|---|---|
-| `OpenDelayMs` | 300 | Önizleme açılmadan önceki bekleme (ms) |
-| `SwitchDelayMs` | 100 | Başka videoya geçerken bekleme (ms) |
-| `MaxSize` | 400 | Önizlemenin uzun kenarı (px) |
-| `StartPercent` | 10 | Videonun yüzde kaçından başlayacağı |
-| `UnloadAfterSeconds` | 30 | Boştaki oynatıcının kapanma süresi (sn) |
-| `Extensions` | yukarıdakiler | Önizlenecek dosya uzantıları |
+| `Enabled` | `true` | Whether previews are on |
+| `OpenDelayMs` | `300` | How long to hover before a preview opens (ms) |
+| `SwitchDelayMs` | `100` | Delay when moving to another video (ms) |
+| `MaxSize` | `400` | Longest side of the preview (px) |
+| `StartPercent` | `10` | Where in the video the preview starts (%) |
+| `UnloadAfterSeconds` | `30` | How long the unused player stays in memory (s) |
+| `Extensions` | the formats above | File extensions to preview |
 
-## Bilinen sınırlar
+## Known limits
 
-- Yalnızca masaüstü ve Dosya Gezgini desteklenir; web sayfaları ve "Dosya Aç" pencereleri desteklenmez.
-- Çoklu monitör ve %100 dışındaki ekran ölçekleri henüz denenmedi.
+- Only the desktop and File Explorer are supported, not web pages or "Open file" dialogs.
+- Multiple monitors and display scaling other than 100% have not been tested yet.
 
-## Geliştirme
+## Development
 
 ```powershell
+powershell -ExecutionPolicy Bypass -File scripts\get-libmpv.ps1
 dotnet test LivePreview.slnx
 ```
 
-Tasarım kararları ve ölçümler [PLAN.md](PLAN.md) dosyasında. Oynatma sorunlarında `LIVEPREVIEW_MPV_LOG` ortam değişkenine bir dosya yolu verirsen mpv günlüğü oraya yazılır.
+[PLAN.md](PLAN.md) covers the design, the measurements and the options that were rejected. If playback fails, set the `LIVEPREVIEW_MPV_LOG` environment variable to a file path to get the mpv log.
 
-## Lisans
+## License
 
-Kod [MIT](LICENSE) lisanslıdır. libmpv bu depoda yer almaz; betik onu [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild) adresinden LGPL derlemesi olarak indirir. mpv'nin lisansı için: [mpv-player/mpv](https://github.com/mpv-player/mpv).
-
----
-
-## English
-
-Hover over a video file on the Windows 11 desktop or in File Explorer and a muted preview plays right above the cursor.
-
-- Works with Explorer tabs, search results and hidden file extensions
-- Follows the cursor and never takes focus; closes on click or key press
-- Skips cloud-only OneDrive files, so hovering never downloads them
-- About 48 MB of RAM when idle. The player runs in a separate process (about 250 MB while playing) that exits after 30 seconds without use
-
-**Build:** there is no prebuilt package yet. You need Windows 11 (x64) and the [.NET SDK 10](https://dotnet.microsoft.com/download) or later. Run:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
-```
-
-The script downloads libmpv (about 30 MB), verifies its SHA-256 hash and builds the app into `dist\LivePreview`. Run `LivePreview.exe` from there and right-click the tray icon for options. The interface and code comments are in Turkish. Multiple monitors and display scaling other than 100% are untested.
-
-The code is [MIT](LICENSE) licensed. libmpv is not included in this repository; it is downloaded as an LGPL build from [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild).
+The code is licensed under [MIT](LICENSE). libmpv is not part of this repository; the script downloads an LGPL build from [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild). See [mpv-player/mpv](https://github.com/mpv-player/mpv) for its license.

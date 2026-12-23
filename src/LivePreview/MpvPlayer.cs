@@ -4,27 +4,27 @@ using System.Runtime.InteropServices;
 namespace LivePreview;
 
 /// <summary>
-/// libmpv sarmalayıcısı. Yalnızca yardımcı süreçte yaşar ve onunla birlikte kapanır. Bütün mpv çağrıları kendi iş parçacığında yapılır: mpv, önizleme penceresine
-/// alt pencere eklerken arayüz iş parçacığının mesaj işlemesini bekler, oradan çağrılırsa kilitlenebilir.
+/// libmpv wrapper. Lives only in the helper process and dies with it. All mpv calls run on a dedicated thread:
+/// mpv waits for the UI thread to pump messages while it adds its child window, so calling it from there can deadlock.
 /// </summary>
 internal sealed class MpvPlayer(nint window, int startPercent)
 {
     private readonly BlockingCollection<Action> _queue = [];
     private Thread? _worker;
     private volatile nint _mpv;
-    // mpv yolu kendi biçimine çevirebilir; dosyalar yolla değil mpv'nin verdiği numarayla eşlenir.
+    // mpv may normalize paths, so files are matched by the entry id mpv assigns, not by path.
     private readonly Dictionary<long, string> _paths = [];
 
-    /// <summary>İlk kare hazır: yol, genişlik, yükseklik. Arka plan iş parçacığından gelir.</summary>
+    /// <summary>First frame is ready: path, width, height. Raised on a background thread.</summary>
     public event Action<string, int, int>? Ready;
 
-    /// <summary>Dosya açılamadı: yol. Arka plan iş parçacığından gelir.</summary>
+    /// <summary>The file could not be opened: path. Raised on a background thread.</summary>
     public event Action<string>? Failed;
 
-    /// <summary>libmpv-2.dll bulunamadı veya başlatılamadı.</summary>
+    /// <summary>libmpv-2.dll is missing or failed to start.</summary>
     public event Action<string>? Unavailable;
 
-    /// <summary>Bekleme süresi içinde çağrılır ki ilk önizleme gecikmesin.</summary>
+    /// <summary>Called during the hover delay so that the first preview is not late.</summary>
     public void Prepare() => Post(EnsureStarted);
 
     public void Load(string path) => Post(() =>
@@ -58,7 +58,7 @@ internal sealed class MpvPlayer(nint window, int startPercent)
         }
         if (mpv == 0) { Unavailable?.Invoke("mpv_create"); return; }
 
-        // Bilinmeyen seçenek hata döndürür ama zararsızdır; eski sürümlerle de çalışsın diye bakılmaz.
+        // Unknown options return a harmless error, ignored so that older versions work too.
         foreach (var (name, value) in new[]
         {
             ("wid", window.ToString()), ("hwdec", "auto-safe"), ("profile", "fast"),
@@ -66,15 +66,15 @@ internal sealed class MpvPlayer(nint window, int startPercent)
             ("idle", "yes"), ("osc", "no"), ("osd-level", "0"), ("terminal", "no"), ("load-scripts", "no"),
             ("ytdl", "no"), ("autoload-files", "no"), ("input-default-bindings", "no"), ("input-vo-keyboard", "no"),
             ("load-auto-profiles", "no"), ("clipboard-backends", ""),
-            ("force-window", "immediate"), // ekran kartını Prepare sırasında hazırlar, videolar arasında açık tutar
+            ("force-window", "immediate"), // sets up the GPU during Prepare and keeps it open between videos
             ("input-cursor", "no"), ("cursor-autohide", "no"),
-            ("stop-screensaver", "no"), // önizleme ekranın kapanmasını engellemesin
-            ("media-controls", "no"),   // ses düzeyi panelinde "çalıyor" görünmesin
+            ("stop-screensaver", "no"), // a preview must not keep the display awake
+            ("media-controls", "no"),   // do not appear as "now playing" in the volume flyout
             ("demuxer-max-bytes", "16MiB"), ("demuxer-max-back-bytes", "0"),
         })
             mpv_set_option_string(mpv, name, value);
 
-        // Sorun giderme: bu ortam değişkeni bir dosya yolu içeriyorsa mpv günlüğü oraya yazılır.
+        // Troubleshooting: if this environment variable holds a file path, the mpv log is written there.
         if (Environment.GetEnvironmentVariable("LIVEPREVIEW_MPV_LOG") is { Length: > 0 } log)
             mpv_set_option_string(mpv, "log-file", log);
 
@@ -86,7 +86,7 @@ internal sealed class MpvPlayer(nint window, int startPercent)
             return;
         }
         _mpv = mpv;
-        new Thread(() => EventLoop(mpv)) { IsBackground = true, Name = "mpv olayları" }.Start();
+        new Thread(() => EventLoop(mpv)) { IsBackground = true, Name = "mpv events" }.Start();
     }
 
     private void EventLoop(nint mpv)
@@ -101,12 +101,12 @@ internal sealed class MpvPlayer(nint window, int startPercent)
                     current = Marshal.ReadInt64(e.Data);
                     break;
                 case EventPlaybackRestart when PathOf(current) is { } path:
-                    // Döngüde tekrar gelir; alıcı aynı dosyayı yok sayar.
+                    // Fires again on every loop; the receiver ignores repeats.
                     if (int.TryParse(GetProperty(mpv, "dwidth"), out int w) &&
                         int.TryParse(GetProperty(mpv, "dheight"), out int h) && w > 0 && h > 0)
                         Ready?.Invoke(path, w, h);
                     else
-                        Failed?.Invoke(path); // görüntüsüz dosya
+                        Failed?.Invoke(path); // file without video
                     break;
                 case EventEndFile:
                     // struct { int reason; int error; int64 playlist_entry_id; ... }
@@ -122,14 +122,14 @@ internal sealed class MpvPlayer(nint window, int startPercent)
 
     private void LoadFile(string path)
     {
-        lock (_paths) // olay döngüsü numarayı, yol kaydedilmeden aramasın
+        lock (_paths) // keeps the event loop from looking up the id before the path is stored
         {
             MpvNode result = default;
             nint[] pointers = [Marshal.StringToCoTaskMemUTF8("loadfile"), Marshal.StringToCoTaskMemUTF8(path), 0];
             try { if (mpv_command_ret(_mpv, pointers, ref result) < 0) return; }
             finally { foreach (nint p in pointers) Marshal.FreeCoTaskMem(p); }
 
-            // Sonuç tek anahtarlı bir eşlemdir: { playlist_entry_id: int64 }
+            // The result is a map with a single key: { playlist_entry_id: int64 }
             if (result.Format == FormatNodeMap)
             {
                 nint values = Marshal.ReadIntPtr(result.Value, 8); // struct { int num; mpv_node *values; char **keys; }
@@ -141,7 +141,7 @@ internal sealed class MpvPlayer(nint window, int startPercent)
 
     private void Command(params string[] args)
     {
-        // .NET, UTF-8 dizgi dizisini kendisi aktaramaz; sonu null olan işaretçi dizisi elle kurulur.
+        // .NET cannot marshal an array of UTF-8 strings, so build the null-terminated pointer array by hand.
         nint[] pointers = [.. args.Select(Marshal.StringToCoTaskMemUTF8), 0];
         try { mpv_command(_mpv, pointers); }
         finally { foreach (nint p in pointers) Marshal.FreeCoTaskMem(p); }

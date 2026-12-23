@@ -4,5 +4,5 @@ dist/
 .vs/
 *.user
 
-# scripts/get-libmpv.ps1 ile indirilir
+# Downloaded by scripts/get-libmpv.ps1
 src/LivePreview/lib/

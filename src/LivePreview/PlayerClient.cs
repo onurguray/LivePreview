@@ -3,14 +3,14 @@ using System.Text;
 
 namespace LivePreview;
 
-/// <summary>Yardımcı süreci başlatır, ona komut verir ve kapatır. Arayüz iş parçacığında kullanılır.</summary>
+/// <summary>Starts the helper process, sends it commands and stops it. Used on the UI thread.</summary>
 internal sealed class PlayerClient(SynchronizationContext ui, string executable) : IDisposable
 {
     private Process? _process;
     private string? _path;
     private int _id;
 
-    /// <summary>Video açılamadı veya oynatıcı onu oynatırken çöktü.</summary>
+    /// <summary>The video could not be opened, or the player crashed while playing it.</summary>
     public event Action<string>? Failed;
     public event Action<string>? Unavailable;
 
@@ -25,7 +25,7 @@ internal sealed class PlayerClient(SynchronizationContext ui, string executable)
 
     public void Load(string path)
     {
-        // Geçişte eski video ekranda kalır; IsShown yenisi hazır olunca yeniden true olur.
+        // While switching, the old video stays on screen; IsShown turns true again when the new one is ready.
         IsShown = false;
         _path = path;
         Send($"load {++_id} {path}");
@@ -38,7 +38,7 @@ internal sealed class PlayerClient(SynchronizationContext ui, string executable)
         if (_process is not null) Send("stop");
     }
 
-    /// <summary>Süreci kapatır; kullandığı belleğin tamamı geri döner.</summary>
+    /// <summary>Ends the process, which returns all of its memory.</summary>
     public void Unload()
     {
         if (_process is not { } process) return;
@@ -46,7 +46,7 @@ internal sealed class PlayerClient(SynchronizationContext ui, string executable)
         IsShown = false;
         _path = null;
         try { process.Kill(); }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // zaten kapanmış
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // already exited
         process.Dispose();
     }
 
@@ -57,7 +57,7 @@ internal sealed class PlayerClient(SynchronizationContext ui, string executable)
             _process ??= Start();
             _process.StandardInput.WriteLine(line);
         }
-        catch (Exception e) when (e is IOException or InvalidOperationException) { } // çöktü; Exited temizler
+        catch (Exception e) when (e is IOException or InvalidOperationException) { } // crashed; Exited cleans up
         catch (System.ComponentModel.Win32Exception e) { Unavailable?.Invoke(e.Message); }
     }
 
@@ -88,7 +88,7 @@ internal sealed class PlayerClient(SynchronizationContext ui, string executable)
     {
         string[] parts = line.Split(' ', 2);
         if (parts[0] == "unavailable") { Unavailable?.Invoke(parts[1]); return; }
-        if (_path is null || parts[1] != _id.ToString()) return; // geç gelen eski haber
+        if (_path is null || parts[1] != _id.ToString()) return; // late message about an earlier video
         if (parts[0] == "ready") IsShown = true;
         else if (parts[0] == "failed") Failed?.Invoke(_path);
     }
@@ -97,7 +97,7 @@ internal sealed class PlayerClient(SynchronizationContext ui, string executable)
     {
         string? path = _path;
         Unload();
-        if (path is not null) Failed?.Invoke(path); // aynı dosya oynatıcıyı tekrar tekrar çökertmesin
+        if (path is not null) Failed?.Invoke(path); // do not let the same file crash the player again and again
     }
 
     public void Dispose() => Unload();

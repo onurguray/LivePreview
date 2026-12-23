@@ -1,172 +1,155 @@
-# LivePreview: Uygulama Planı
+# LivePreview: Design and Plan
 
-Masaüstünde veya Dosya Gezgini'nde imleç bilgisayardaki bir video dosyasının üstünde durunca, imlecin hemen üstünde videonun sessiz bir önizlemesi oynar. İmleç ayrılınca kapanır.
+When the cursor rests on a video file on the desktop or in File Explorer, a muted preview of the video plays right above the cursor. It closes when the cursor leaves.
 
-Durum (24 Aralık 2026): 1.0.0 tamamlandı. **[doğrula]** işaretli noktalar henüz denenmedi.
+Status (December 24, 2026): 1.0.0 is complete. Items marked **[verify]** have not been tested yet.
 
-## 1. Kapsam
+## 1. Scope
 
-**İlk sürümde var**
-- Masaüstü ve Windows 11 Dosya Gezgini (sekmeler dahil)
-- Tüm görünümler: simgeler, liste, ayrıntılar
+**In the first release**
+- The desktop and Windows 11 File Explorer, including tabs
+- All views: icons, list, details
 - mp4, mkv, mov, avi, webm, wmv, m4v, ts
-- Tepsi simgesi: aç/kapat, Windows ile başlat, çıkış
+- Tray icon: turn on/off, start with Windows, exit
 
-**İlk sürümde yok**
-- Web sayfalarındaki videolar (kapsam dışı)
-- "Dosya Aç" pencereleri ve üçüncü taraf dosya yöneticileri
-- Önizlemede ses ve oynatma kontrolleri
+**Not in the first release**
+- Videos on web pages (out of scope)
+- "Open file" dialogs and third-party file managers
+- Sound and playback controls in the preview
 
-## 2. Davranış
+## 2. Behavior
 
-| Durum | Davranış |
+| Situation | Behavior |
 |---|---|
-| İmleç videonun üstünde 300 ms durur | Önizleme açılır |
-| Oynatma | Sessiz, videonun %10'undan başlar, döngüde |
-| Boyut | En fazla 400×400 px, videonun en-boy oranı korunur |
-| Konum | İmlecin 16 px üstünde, yatayda ortalı. Üstte yer yoksa altında. Ekran dışına taşmaz |
-| İmleç aynı dosyada hareket eder | Pencere imleci takip eder, video baştan başlamaz |
-| Başka videoya geçilir | Pencere açık kalır, 100 ms sonra yeni video yüklenir |
-| Dosyadan ayrılma, tıklama, sürükleme, tuşa basma | Hemen kapanır |
-| Tam ekran uygulama veya oyun açık | İmlecin altındaki pencere Gezgin olmadığı için algılama kendiliğinden durur |
+| Cursor rests on a video for 300 ms | The preview opens |
+| Playback | Muted, starts at 10% of the video, loops |
+| Size | At most 400×400 px, keeping the video's aspect ratio |
+| Position | 16 px above the cursor, centered. Below it if there is no room above. Never leaves the screen |
+| Cursor moves within the same file | The window follows the cursor; the video does not restart |
+| Cursor moves to another video | The window stays open and the new video loads after 100 ms |
+| Leaving the file, clicking, dragging, pressing a key | Closes immediately |
+| Full-screen app or game | Detection stops by itself, because the window under the cursor is not Explorer |
 
-## 3. Teknoloji
+## 3. Technology
 
-| Parça | Seçim | Neden |
+| Part | Choice | Why |
 |---|---|---|
-| Dil | C#, .NET 10 | Geliştirmesi basit, Win32 ve COM erişimi kolay |
-| Pencere ve tepsi | WinForms | Kenarlıksız pencere ve tepsi simgesi hazır; oynatıcıya doğrudan HWND verilebilir |
-| Win32, COM, UI Automation | CsWin32 | İmzaları elle yazmayı önler |
-| Oynatıcı | libmpv | mkv dahil geniş format desteği, donanım hızlandırma, hızlı atlama |
-| libmpv yükleme | `DllImport` | DLL ilk çağrıda, yani ilk önizlemede yüklenir |
-| Ayarlar | `System.Text.Json` | Ek paket gerekmez |
+| Language | C#, .NET 10 | Simple to develop, easy Win32 and COM access |
+| Window and tray | WinForms | Borderless window and tray icon are built in; the player can take the HWND directly |
+| Win32, COM, UI Automation | CsWin32 | No hand-written signatures |
+| Player | libmpv | Broad format support including mkv, hardware decoding, fast seeking |
+| Loading libmpv | `DllImport` | The DLL loads on the first call, that is, on the first preview |
+| Settings | `System.Text.Json` | No extra package |
 
-**Elenen yollar**
-- **Rust:** Boşta daha az RAM kullanır, ama geliştirmesi daha zahmetli. Oynatma hızı aynı olurdu, çünkü videoyu iki durumda da libmpv açar.
-- **Gezgin'e shell eklentisi:** Bilgi balonu eklentileri yalnızca metin gösterir. Eklentideki bir hata Gezgin'i de çökertebilir.
-- **Media Foundation (Windows'un kendi oynatıcısı):** Format desteği sistemdeki codec'lere bağlı.
-- **ffmpeg ile önceden GIF/klip üretmek:** İlk gösterimde bekletir ve diskte önbellek yönetimi ister.
+**Rejected options**
+- **Rust:** uses less memory when idle, but takes more work. Playback speed would be the same, because libmpv plays the video either way.
+- **Explorer shell extension:** info tip extensions can only show text, and a bug in the extension can crash Explorer.
+- **Media Foundation (the built-in Windows player):** format support depends on the codecs installed on the system.
+- **Generating GIFs or clips with ffmpeg in advance:** makes the first preview slow and needs a disk cache.
 
-## 4. Mimari
-
-```
-İmleç takibi ──> Dosya bulucu ──> Durum yöneticisi ──> Önizleme penceresi
-(50 ms timer)    (UIA + Shell)    (gecikme, iptal)     (WinForms + libmpv)
-```
-
-### 4.1 İmleç takibi
-- 50 ms'de bir `GetCursorPos`. Global fare kancası kullanılmaz; yavaşlarsa tüm sistemin faresini etkiler.
-- İmlecin altındaki pencere `WindowFromPoint` + `GetAncestor(GA_ROOT)` ile bulunur. Sınıfı `CabinetWClass` (Gezgin), `Progman` veya `WorkerW` (masaüstü) değilse başka iş yapılmaz.
-- Önizleme açıkken dosya 200 ms'de bir yeniden sorgulanır; böylece imleç sabitken yapılan kaydırma da yakalanır.
-
-### 4.2 Dosya bulucu (en riskli parça)
-Ayrı bir arka plan iş parçacığında çalışır, çünkü Gezgin meşgulken çağrılar bloklanabilir.
-
-1. UI Automation `ElementFromPoint` ile imlecin altındaki öğe alınır, üst öğelere çıkılarak `ListItem` bulunur.
-2. `IShellWindows` ile o pencereye ait Gezgin görünümleri listelenir. Masaüstü için `FindWindowSW` + `SWC_DESKTOP` kullanılır.
-3. **Sekmeler:** Aynı pencerenin her sekmesi ayrı kayıttır. Etkin sekme, `IShellBrowser::GetWindow` penceresi imlecin altındaki pencereyi içeren sekmedir. Bu çağrı STA iş parçacığı ister, MTA'da `8001010D` verir. Tek ve çok sekmeyle denendi.
-4. `IFolderView2` üzerinden öğe bulunur ve `SIGDN_FILESYSPATH` ile tam yolu alınır.
-   - Eşleme: Gezgin'de UIA `AutomationId` öğenin sırasıdır. Masaüstünde boştur, orada kardeş öğeler sayılır. İkisi de denendi; ad da ayrıca karşılaştırılır.
-   - Yedek: görünen ada göre eşleme. Uzantılar gizliyse `a.mp4` ile `a.mkv` ayırt edilemeyebilir; birden çok eşleşmede önizleme açılmaz.
-5. Uzantı video listesinde değilse sonuç boştur.
-
-Klasör yolu ile görünen adı birleştirmek yeterli değildir: gizli uzantılarda, arama sonuçlarında ve kitaplıklarda yanlış yol verir.
-
-**OneDrive:** `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` taşıyan dosyalar atlanır. Aksi halde imleci gezdirmek dosyaları indirir.
-
-### 4.3 Durum yöneticisi
-`Boşta → Bekliyor → Açık → Boşta`
-
-Her istek bir sıra numarası taşır. Geç gelen eski sonuçlar atılır; yoksa hızlı gezinmede yanlış video açılır.
-
-### 4.4 Önizleme penceresi
-- Stiller: `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`. Odak çalmaz, görev çubuğunda görünmez.
-- `SW_SHOWNOACTIVATE` ile gösterilir, köşeler `DwmSetWindowAttribute` ile yuvarlatılır.
-- Pencere imlecin altına girmemelidir. Girerse dosya algılaması kesilir ve pencere yanıp söner. 16 px boşluk bunu önler.
-- İlk kare hazır olmadan gösterilmez; siyah kutu görünmez.
-- Per-Monitor V2 DPI kullanılır.
-
-### 4.5 Oynatıcı
-Önizleme penceresi ve libmpv ayrı bir yardımcı süreçte (`LivePreview.exe --player`) çalışır. Aynı süreçte denendiğinde libmpv kapatıldıktan sonra bile yaklaşık 150 MB geri gelmedi; süreç kapanınca tamamı geri geliyor.
-
-1. Uygulama açılırken başlatılmaz.
-2. İmleç bir videonun üstüne gelince, 300 ms'lik bekleme sırasında başlatılır ve ekran kartını hazırlar.
-3. Açıkken videolar aynı süreçte `loadfile` ile değiştirilir. Pencere imleci kendisi takip eder.
-4. Son önizlemeden 30 saniye sonra süreç kapatılır (`settings.json`: `UnloadAfterSeconds`).
-5. Oynatıcı çökerse ana uygulama çalışmaya devam eder ve o dosyayı atlar.
+## 4. Architecture
 
 ```
-wid=<pencere HWND>   hwdec=auto-safe   aid=no         sid=no
+Cursor tracking ──> File resolver ──> State machine ──> Preview window
+(50 ms timer)       (UIA + Shell)     (delay, cancel)   (WinForms + libmpv)
+```
+
+### 4.1 Cursor tracking
+- `GetCursorPos` every 50 ms. No global mouse hook, since a slow hook affects the mouse in the whole system.
+- `WindowFromPoint` + `GetAncestor(GA_ROOT)` find the window under the cursor. Nothing else runs unless its class is `CabinetWClass` (Explorer), `Progman` or `WorkerW` (desktop).
+- While a preview is open the file is queried again every 200 ms, which also catches scrolling under a still cursor.
+
+### 4.2 File resolver (the riskiest part)
+Runs on a separate background thread, because calls can block while Explorer is busy.
+
+1. UI Automation `ElementFromPoint` returns the element under the cursor; walking up its parents finds the `ListItem`.
+2. `IShellWindows` lists the Explorer views. The desktop uses `FindWindowSW` + `SWC_DESKTOP`.
+3. **Tabs:** each tab of a window is a separate entry. The active tab is the one whose `IShellBrowser::GetWindow` window contains the window under the cursor. This call needs an STA thread and fails with `8001010D` from an MTA thread. Tested with one and with several tabs.
+4. `IFolderView2` returns the item, and `SIGDN_FILESYSPATH` its full path.
+   - Matching: in Explorer the UIA `AutomationId` is the item index. On the desktop it is empty, so siblings are counted. Both were tested; the name is compared as well.
+   - Fallback: match by display name. With hidden extensions, `a.mp4` and `a.mkv` can look the same; if several items match, no preview opens.
+5. If the extension is not in the video list, the result is empty.
+
+Joining the folder path and the display name is not enough: it gives wrong paths with hidden extensions, in search results and in libraries.
+
+**OneDrive:** files with `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` are skipped. Otherwise moving the cursor around would download them.
+
+### 4.3 State machine
+`Idle → Waiting → Open → Idle`
+
+Every request carries a sequence number and late results are dropped. Otherwise moving quickly would open the wrong video.
+
+### 4.4 Preview window
+- Styles: `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`. It never takes focus or shows in the taskbar.
+- Shown with `SWP_NOACTIVATE`; `DwmSetWindowAttribute` rounds the corners.
+- The window must never be under the cursor. That would interrupt detection and make the window flicker. The 16 px gap prevents it.
+- It is not shown until the first frame is ready, so there is no black box.
+- Per-Monitor V2 DPI.
+
+### 4.5 Player
+The preview window and libmpv run in a separate helper process (`LivePreview.exe --player`). When they ran in the main process, about 150 MB was not returned even after libmpv was closed. Ending the process returns all of it.
+
+1. It does not start with the app.
+2. When the cursor reaches a video, it starts during the 300 ms delay and sets up the GPU.
+3. While it runs, videos are switched with `loadfile` in the same process. The window follows the cursor by itself.
+4. The process ends 30 seconds after the last preview (`settings.json`: `UnloadAfterSeconds`).
+5. If the player crashes, the main app keeps running and skips that file.
+
+```
+wid=<window HWND>    hwdec=auto-safe   aid=no         sid=no
 start=10%            loop-file=inf     hr-seek=no     osc=no
 idle=yes             profile=fast      input-default-bindings=no
 ```
 
-Önizleme her kapandığında `stop` gönderilir. Oynarken yeniden adlandırma denendi, çalışıyor. Silme **[doğrula]**.
+`stop` is sent whenever the preview closes. Renaming a file while it plays was tested and works. Deleting **[verify]**.
 
-## 5. Proje yapısı
+## 5. Project structure
 
 ```
 LivePreview/
-├─ PLAN.md
 ├─ LivePreview.slnx
 ├─ src/LivePreview/
-│  ├─ Program.cs             başlatma, tek örnek kontrolü
-│  ├─ TrayIcon.cs            tepsi simgesi ve menüsü
-│  ├─ Settings.cs            %APPDATA%\LivePreview\settings.json
-│  ├─ HoverController.cs     timer, sorgular, açma/kapatma
-│  ├─ PlayerClient.cs        yardımcı süreci başlatır ve yönetir
-│  ├─ PlayerHost.cs          yardımcı sürecin kendisi
-│  ├─ HoverState.cs          durum yöneticisi
-│  ├─ ExplorerItemResolver.cs  imlecin altındaki dosyanın yolu
-│  ├─ PreviewForm.cs         önizleme penceresi
-│  ├─ PreviewPlacer.cs       konum hesabı
-│  └─ MpvPlayer.cs           libmpv yükleme ve oynatma
-├─ scripts/                 libmpv indirme, paketleme, simge
-└─ tests/LivePreview.Tests/  konum hesabı ve durum geçişleri
+│  ├─ Program.cs               startup, single instance check, --probe diagnostics
+│  ├─ TrayIcon.cs              tray icon and menu
+│  ├─ Settings.cs              %APPDATA%\LivePreview\settings.json
+│  ├─ HoverController.cs       timer, queries, opening and closing
+│  ├─ HoverState.cs            state machine
+│  ├─ ExplorerItemResolver.cs  path of the file under the cursor
+│  ├─ PlayerClient.cs          starts and manages the helper process
+│  ├─ PlayerHost.cs            the helper process itself
+│  ├─ PreviewForm.cs           preview window
+│  ├─ PreviewPlacer.cs         size and position
+│  └─ MpvPlayer.cs             libmpv loading and playback
+├─ scripts/                    libmpv download, packaging, icon
+└─ tests/LivePreview.Tests/    placement and state transitions
 ```
 
-Faz 0 denemesi ayrı proje değildir; uygulama `--probe` ile açılınca bulduğu yolları konsola yazar.
+`LivePreview.exe --probe` prints the path of the file under the cursor to the console.
 
-## 6. Fazlar
+## 6. Measurements
 
-**Faz 0: Risk denemesi.** İmlecin altındaki dosyanın tam yolunu yazan bir konsol uygulaması.
-*Bitti:* İki sekmeli pencerede, masaüstünde, arama sonuçlarında ve uzantılar gizliyken doğru yolu veriyor. Sonuç kötüyse 4.2 değişir, diğer parçalar etkilenmez.
-
-**Faz 1: Oynatıcı.** Verilen dosyayı imlecin üstünde oynatan pencere.
-*Bitti:* Odak çalmıyor, mp4 ve mkv oynuyor, ekran kenarlarında taşmıyor. libmpv kapatılıp yeniden açılabiliyor ve bellek ölçümü yapılmış.
-
-**Faz 2: Birleştirme.** Durum yöneticisi, gecikmeler, iptal.
-*Bitti:* Bölüm 2'deki tablonun tamamı çalışıyor; 50 video üzerinde hızlı gezinmede yanlış video veya takılma yok.
-
-**Faz 3: Günlük kullanım.** Tepsi simgesi, ayarlar, Windows ile başlatma, OneDrive kontrolü.
-*Bitti:* Bir gün açık kaldığında sorun çıkarmıyor ve bellek sürekli artmıyor.
-
-**Faz 4: Paketleme.** `scripts/publish.ps1`: exe ve `libmpv-2.dll`; .NET 10 Desktop Runtime ayrıca gerekir. libmpv depoya konmaz, betikle indirilir (LGPL).
-
-## 7. Hedefler
-
-| Ölçüt | Hedef | Ölçülen |
+| Metric | Goal | Measured |
 |---|---|---|
-| Bekleme sonrası ilk kare, oynatıcı açıkken | < 200 ms | 63-114 ms |
-| Bekleme sonrası ilk kare, oynatıcı kapalıyken | < 400 ms | 141-396 ms |
-| Boşta CPU | < %0,5 | %0,00 |
-| Boşta bellek (oynatıcı kapalı) | < 60 MB | 48 MB (11 MB özel) |
-| Oynatırken eklenen bellek (1080p) | < 250 MB | 251-257 MB, sınırda |
+| First frame after the delay, player running | < 200 ms | 47-119 ms |
+| First frame after the delay, player not running | < 400 ms | 141-420 ms |
+| Idle CPU | < 0.5% | 0.00% |
+| Idle memory (player not running) | < 60 MB | 48 MB (11 MB private) |
+| Extra memory while playing (1080p) | < 250 MB | 251-257 MB, borderline |
 
-Ölçümler 24 Aralık 2026'da üretilmiş test videolarıyla yapıldı (H.264 1080p, HEVC 4K, dikey H.264, MPEG-4 AVI).
+Measured on December 24, 2026 with generated test videos (H.264 1080p, HEVC 4K, vertical H.264, MPEG-4 AVI) on a PC with an RTX 5070.
 
-## 8. Riskler
+## 7. Risks
 
-| Risk | Önlem |
+| Risk | Mitigation |
 |---|---|
-| Windows güncellemesi Gezgin'in iç yapısını değiştirir | Algılama tek sınıfta toplanır; yol bulunamazsa sessizce önizleme açılmaz |
-| Gezgin'in kendi bilgi balonu çakışır | Balon genelde imlecin altında çıkar, önizleme üstte |
-| Ağ sürücüsü yavaş | Yükleme 2 saniyeyi geçerse iptal |
-| libmpv kapatılınca bellek geri gelmez (yaşandı) | Oynatıcı ayrı süreçte çalışıyor, süreç kapanınca bellek geri geliyor |
-| Bozuk video | mpv hata olayı dinlenir, dosya oturum boyunca atlanır |
+| A Windows update changes the internals of Explorer | Detection lives in one class; if no path is found, simply no preview opens |
+| Explorer's own info tip overlaps | The tip usually appears below the cursor, the preview above |
+| Slow network drive | Loading is canceled after 2 seconds |
+| Memory is not returned when libmpv closes (it happened) | The player runs in a separate process, and ending it returns the memory |
+| Broken video | The file is skipped for the rest of the session |
 
-## 9. Gerekenler
+## 8. Requirements
 
-- **.NET SDK:** 10 veya üstü
-- **libmpv:** `src/LivePreview/lib/libmpv-2.dll`. Kaynak: zhongfly/mpv-winbuild, `mpv-dev-lgpl-x86_64-20261223-git-af4a2cd749.7z`
-- **Denenmeyenler:** %100 dışındaki ölçekler ve çoklu monitör **[doğrula]**
+- **.NET SDK:** 10 or later
+- **libmpv:** `src/LivePreview/lib/libmpv-2.dll`, downloaded by `scripts/get-libmpv.ps1` (LGPL build from zhongfly/mpv-winbuild)
+- **Untested:** display scaling other than 100% and multiple monitors **[verify]**

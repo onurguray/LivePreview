@@ -6,9 +6,9 @@ using Timer = System.Windows.Forms.Timer;
 namespace LivePreview;
 
 /// <summary>
-/// Yardımcı süreç (--player): önizleme penceresi ile mpv burada yaşar. mpv ve ekran sürücüsü kapatılınca
-/// belleği tam geri vermez; süreç kapanınca hepsi geri döner.
-/// Girdi: "prepare", "load ID YOL", "stop". Çıktı: "ready ID", "failed ID", "unavailable NEDEN".
+/// Helper process (--player): hosts the preview window and mpv. mpv and the graphics driver do not give
+/// back all of their memory when closed; ending the process does.
+/// Input: "prepare", "load ID PATH", "stop". Output: "ready ID", "failed ID", "unavailable REASON".
 /// </summary>
 internal sealed class PlayerHost : ApplicationContext
 {
@@ -28,7 +28,7 @@ internal sealed class PlayerHost : ApplicationContext
         _player.Failed += path => _form.BeginInvoke(() => { if (path == _path) Send($"failed {_id}"); });
         _player.Unavailable += reason => _form.BeginInvoke(() => Send($"unavailable {reason.ReplaceLineEndings(" ")}"));
         _follow.Tick += (_, _) => _form.Follow(Cursor());
-        new Thread(ReadCommands) { IsBackground = true, Name = "komutlar" }.Start();
+        new Thread(ReadCommands) { IsBackground = true, Name = "commands" }.Start();
     }
 
     private static Point Cursor()
@@ -41,7 +41,7 @@ internal sealed class PlayerHost : ApplicationContext
     {
         using var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         while (input.ReadLine() is { } line) _form.BeginInvoke(() => Handle(line));
-        // Ana uygulama kapattı veya çöktü. Saklanacak bir şey yok; mpv'nin kapanmasını beklemek gereksiz.
+        // The main app quit or crashed. There is nothing to save, so do not wait for mpv to shut down.
         System.Diagnostics.Process.GetCurrentProcess().Kill();
     }
 
@@ -68,7 +68,7 @@ internal sealed class PlayerHost : ApplicationContext
 
     private void OnReady(string path, int width, int height)
     {
-        if (path != _path) return; // geç gelen eski video
+        if (path != _path) return; // late result for an earlier video
         _form.ShowAt(Cursor(), width, height);
         _follow.Start();
         Send($"ready {_id}");
@@ -77,6 +77,6 @@ internal sealed class PlayerHost : ApplicationContext
     private void Send(string line)
     {
         try { _output.WriteLine(line); }
-        catch (IOException) { } // ana uygulama kapanıyor
+        catch (IOException) { } // the main app is closing
     }
 }

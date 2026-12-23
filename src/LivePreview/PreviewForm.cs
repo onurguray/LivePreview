@@ -9,7 +9,7 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace LivePreview;
 
-/// <summary>Odak almayan, görev çubuğunda görünmeyen önizleme penceresi. mpv içine çizer.</summary>
+/// <summary>Preview window that never takes focus or shows in the taskbar. mpv draws into it.</summary>
 internal sealed class PreviewForm : Form
 {
     private const int CursorGap = 16;
@@ -28,7 +28,7 @@ internal sealed class PreviewForm : Form
         Bounds = new Rectangle(0, 0, 320, 180);
     }
 
-    /// <summary>WinForms'un Visible değeri değil: pencere doğrudan Win32 ile gösterilip gizlenir.</summary>
+    /// <summary>Not the WinForms Visible value: the window is shown and hidden directly through Win32.</summary>
     public bool IsShown { get; private set; }
 
     protected override CreateParams CreateParams

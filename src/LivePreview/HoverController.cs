@@ -5,13 +5,13 @@ using Timer = System.Windows.Forms.Timer;
 
 namespace LivePreview;
 
-/// <summary>İmleci izler, dosya sorgularını arka plana verir ve önizlemeyi açıp kapatır. Arayüz iş parçacığında yaşar.</summary>
+/// <summary>Tracks the cursor, runs file queries in the background, and opens and closes the preview. Lives on the UI thread.</summary>
 internal sealed class HoverController : IDisposable
 {
     private const int TickMs = 50;
     private const int ActiveQueryMs = 200, RestingQueryMs = 1000, LoadTimeoutMs = 2000;
     private const int ResumeDistance = 4;
-    // Çevrimdışı veya yalnızca bulutta: okumak dosyayı indirir.
+    // Offline or cloud-only: reading the file would download it.
     private const FileAttributes CloudOnly = FileAttributes.Offline | (FileAttributes)0x40000 | (FileAttributes)0x400000;
 
     private readonly Settings _settings;
@@ -42,8 +42,8 @@ internal sealed class HoverController : IDisposable
         _player.Unavailable += message => { Close(); PlayerUnavailable?.Invoke(message); };
         _timer.Tick += (_, _) => OnTick();
 
-        var thread = new Thread(ResolveLoop) { IsBackground = true, Name = "dosya bulucu" };
-        thread.SetApartmentState(ApartmentState.STA); // IShellBrowser::GetWindow MTA'dan çağrılamaz
+        var thread = new Thread(ResolveLoop) { IsBackground = true, Name = "file resolver" };
+        thread.SetApartmentState(ApartmentState.STA); // IShellBrowser::GetWindow cannot be called from an MTA thread
         thread.Start();
     }
 
@@ -106,7 +106,7 @@ internal sealed class HoverController : IDisposable
 
     private void Close()
     {
-        _generation++; // yoldaki sorgu sonucunu geçersiz kılar
+        _generation++; // invalidates the result of any query in flight
         Apply(_state.Reset());
     }
 
@@ -130,7 +130,7 @@ internal sealed class HoverController : IDisposable
                 path = resolver.Resolve(_queryPoint)?.Path;
                 if (path is not null && !IsPlayable(path)) path = null;
             }
-            catch (Exception e) { Debug.WriteLine(e); } // Gezgin'den gelen beklenmedik COM hatası uygulamayı kapatmasın
+            catch (Exception e) { Debug.WriteLine(e); } // an unexpected COM error from Explorer must not close the app
             OnUi(() =>
             {
                 _querying = false;
@@ -148,7 +148,7 @@ internal sealed class HoverController : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>Fare düğmeleri ve klavye. Tekerlek dahil değildir; kaydırma sonrası dosya yeniden sorgulanır.</summary>
+    /// <summary>Mouse buttons and keyboard. The wheel is not included; the file is queried again after scrolling.</summary>
     private static bool InputPressed()
     {
         bool pressed = false;
@@ -156,7 +156,7 @@ internal sealed class HoverController : IDisposable
         {
             bool relevant = key is (>= 1 and <= 6 and not 3) or 8 or 9 or 0x0D or (>= 0x10 and <= 0x12) or 0x1B
                 or (>= 0x20 and <= 0x5D) or >= 0x60;
-            // Sıfırdan farklı: şu an basılı veya son bakıştan beri basılmış.
+            // Non-zero: pressed now, or pressed since the last check.
             if (relevant && PInvoke.GetAsyncKeyState(key) != 0) pressed = true;
         }
         return pressed;
