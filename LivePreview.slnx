@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/LivePreview/LivePreview.csproj" />
+  <Project Path="tests/LivePreview.Tests/LivePreview.Tests.csproj" />
+</Solution>

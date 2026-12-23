@@ -1,0 +1,8 @@
+bin/
+obj/
+dist/
+.vs/
+*.user
+
+# scripts/get-libmpv.ps1 ile indirilir
+src/LivePreview/lib/
