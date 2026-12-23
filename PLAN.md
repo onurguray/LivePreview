@@ -84,6 +84,7 @@ Every request carries a sequence number and late results are dropped. Otherwise 
 - Shown with `SWP_NOACTIVATE`; `DwmSetWindowAttribute` rounds the corners.
 - The window must never be under the cursor. That would interrupt detection and make the window flicker. The 16 px gap prevents it.
 - It is not shown until the first frame is ready, so there is no black box.
+- When a video needs a different window size, the window resizes while hidden and appears once mpv reports drawing at that size (150 ms at most). Otherwise the picture looked squashed for about 60 ms.
 - Per-Monitor V2 DPI.
 
 ### 4.5 Player
@@ -130,7 +131,7 @@ LivePreview/
 
 | Metric | Goal | Measured |
 |---|---|---|
-| First frame after the delay, player running | < 200 ms | 47-119 ms |
+| First frame after the delay, player running | < 200 ms | 47-119 ms; 91-169 ms if the shape changes |
 | First frame after the delay, player not running | < 400 ms | 141-420 ms |
 | Idle CPU | < 0.5% | 0.00% |
 | Idle memory (player not running) | < 60 MB | 48 MB (11 MB private) |

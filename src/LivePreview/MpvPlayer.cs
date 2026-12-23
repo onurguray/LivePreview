@@ -18,6 +18,9 @@ internal sealed class MpvPlayer(nint window, int startPercent)
     /// <summary>First frame is ready: path, width, height. Raised on a background thread.</summary>
     public event Action<string, int, int>? Ready;
 
+    /// <summary>mpv now draws at this window size: width, height. Raised on a background thread.</summary>
+    public event Action<int, int>? Resized;
+
     /// <summary>The file could not be opened: path. Raised on a background thread.</summary>
     public event Action<string>? Failed;
 
@@ -85,6 +88,7 @@ internal sealed class MpvPlayer(nint window, int startPercent)
             Unavailable?.Invoke($"mpv_initialize: {error}");
             return;
         }
+        mpv_observe_property(mpv, 0, "osd-dimensions", 0);
         _mpv = mpv;
         new Thread(() => EventLoop(mpv)) { IsBackground = true, Name = "mpv events" }.Start();
     }
@@ -107,6 +111,11 @@ internal sealed class MpvPlayer(nint window, int startPercent)
                         Ready?.Invoke(path, w, h);
                     else
                         Failed?.Invoke(path); // file without video
+                    break;
+                case EventPropertyChange:
+                    if (int.TryParse(GetProperty(mpv, "osd-width"), out int drawnW) &&
+                        int.TryParse(GetProperty(mpv, "osd-height"), out int drawnH))
+                        Resized?.Invoke(drawnW, drawnH);
                     break;
                 case EventEndFile:
                     // struct { int reason; int error; int64 playlist_entry_id; ... }
@@ -156,7 +165,7 @@ internal sealed class MpvPlayer(nint window, int startPercent)
         return value;
     }
 
-    private const int EventStartFile = 6, EventEndFile = 7, EventPlaybackRestart = 21;
+    private const int EventStartFile = 6, EventEndFile = 7, EventPlaybackRestart = 21, EventPropertyChange = 22;
     private const int EndFileError = 4, FormatNodeMap = 8;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -185,6 +194,8 @@ internal sealed class MpvPlayer(nint window, int startPercent)
     [DllImport(Dll, CallingConvention = C)] private static extern nint mpv_wait_event(nint mpv, double timeout);
     [DllImport(Dll, CallingConvention = C)] private static extern int mpv_command_ret(nint mpv, nint[] args, ref MpvNode result);
     [DllImport(Dll, CallingConvention = C)] private static extern void mpv_free_node_contents(ref MpvNode node);
+    [DllImport(Dll, CallingConvention = C)]
+    private static extern int mpv_observe_property(nint mpv, ulong userData, [MarshalAs(Utf8)] string name, int format);
     [DllImport(Dll, CallingConvention = C)] private static extern void mpv_free(nint data);
     [DllImport(Dll, CallingConvention = C)]
     private static extern int mpv_set_option_string(nint mpv, [MarshalAs(Utf8)] string name, [MarshalAs(Utf8)] string value);

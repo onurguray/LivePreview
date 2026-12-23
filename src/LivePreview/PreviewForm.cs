@@ -48,9 +48,20 @@ internal sealed class PreviewForm : Form
         PInvoke.DwmSetWindowAttribute((HWND)Handle, DWMWINDOWATTRIBUTE.DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(int));
     }
 
-    public void ShowAt(Point cursor, int videoWidth, int videoHeight)
+    /// <summary>
+    /// Prepares the window for a video. If its size changes, the window hides until <see cref="ShowAt"/>,
+    /// because the old picture would look squashed until mpv redraws. Returns the new size.
+    /// </summary>
+    public Size Prepare(Point cursor, int videoWidth, int videoHeight)
     {
         _video = new Size(videoWidth, videoHeight);
+        if (Measure(cursor).Size != Size) HidePreview();
+        MoveTo(cursor, 0);
+        return Size;
+    }
+
+    public void ShowAt(Point cursor)
+    {
         IsShown = true;
         MoveTo(cursor, SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW);
     }
@@ -67,14 +78,19 @@ internal sealed class PreviewForm : Form
         PInvoke.ShowWindow((HWND)Handle, SHOW_WINDOW_CMD.SW_HIDE);
     }
 
-    private void MoveTo(Point cursor, SET_WINDOW_POS_FLAGS extra)
+    private Rectangle Measure(Point cursor)
     {
-        _lastCursor = cursor;
         HMONITOR monitor = PInvoke.MonitorFromPoint(cursor, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
         PInvoke.GetDpiForMonitor(monitor, MONITOR_DPI_TYPE.MDT_EFFECTIVE_DPI, out uint dpi, out _);
         double scale = dpi / 96.0;
         Size size = PreviewPlacer.Fit(_video.Width, _video.Height, (int)(_maxSize * scale));
-        Rectangle r = PreviewPlacer.Place(cursor, size, Screen.FromPoint(cursor).WorkingArea, (int)(CursorGap * scale));
+        return PreviewPlacer.Place(cursor, size, Screen.FromPoint(cursor).WorkingArea, (int)(CursorGap * scale));
+    }
+
+    private void MoveTo(Point cursor, SET_WINDOW_POS_FLAGS extra)
+    {
+        _lastCursor = cursor;
+        Rectangle r = Measure(cursor);
         PInvoke.SetWindowPos((HWND)Handle, (HWND)(nint)(-1), r.X, r.Y, r.Width, r.Height,
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | extra);
     }
